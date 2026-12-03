@@ -3,6 +3,7 @@ import * as FileSystem from 'expo-file-system';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { RoutePoint } from '../types';
+import { pauseTreadmillWatch, stopTreadmillWatch } from './treadmillWatchService';
 
 const LOCATION_TASK = 'big-fella-active-run-location';
 const SESSION_FILE = `${FileSystem.documentDirectory}active-run.json`;
@@ -133,7 +134,8 @@ export const pauseActiveRun = async () => {
   session.status = 'paused';
   session.updatedAt = Date.now();
   await writeActiveRun(session);
-  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+  if (session.mode === 'indoor') pauseTreadmillWatch(session.id, true);
+  else if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
   updateLiveActivity(session);
   return session;
 };
@@ -145,24 +147,29 @@ export const resumeActiveRun = async () => {
   session.status = 'recording';
   session.updatedAt = Date.now();
   await writeActiveRun(session);
-  if (session.mode !== 'indoor') await startLocationTask();
+  if (session.mode === 'indoor') pauseTreadmillWatch(session.id, false);
+  else await startLocationTask();
   updateLiveActivity(session);
   return session;
 };
 
 export const clearActiveRun = async () => {
-  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
-  liveActivity?.end?.();
+  const session = await readActiveRun();
+  if (session?.mode !== 'indoor' && await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
   await FileSystem.deleteAsync(SESSION_FILE, { idempotent: true });
+  stopTreadmillWatch();
+  liveActivity?.end?.();
 };
 
 export const reconcileRunTracking = async () => {
   const session = await readActiveRun();
   if (!session) {
+    stopTreadmillWatch();
     liveActivity?.end?.();
     return null;
   }
-  if (session.mode !== 'indoor' && session.status === 'recording') await startLocationTask();
+  if (session.mode === 'indoor') pauseTreadmillWatch(session.id, session.status === 'paused');
+  else if (session.status === 'recording') await startLocationTask();
   restoreLiveActivity(session);
   return session;
 };

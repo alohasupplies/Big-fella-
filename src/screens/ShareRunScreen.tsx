@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, NativeModules, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, NativeModules, PixelRatio, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRoute, RouteProp } from '@react-navigation/native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +14,8 @@ import { useSettings } from '../context/SettingsContext';
 import { ResizeMode, Video } from 'expo-av';
 import { RouteTraceOverlay } from '../components/run/RouteTraceOverlay';
 import { useRunWithHealthRoute } from '../hooks/useRunWithHealthRoute';
+import { replayClipKey } from '../utils/replayClip';
+import { RECAP_ASPECT_RATIO, RECAP_IMAGE_SIZE, recapCaptureSize, recapMapPadding } from '../utils/recapLayout';
 
 type RouteProps = RouteProp<RootStackParamList, 'ShareRun'>;
 
@@ -23,10 +25,14 @@ const ShareRunScreen: React.FC = () => {
   const { settings } = useSettings();
   const insets = useSafeAreaInsets();
   const cardRef = useRef<ViewShot>(null);
+  const [cardWidth, setCardWidth] = useState(350);
+  const mapPadding = useMemo(() => recapMapPadding(cardWidth), [cardWidth]);
+  const mediaScale = cardWidth / 390;
   const [photoUri, setPhotoUri] = useState(run.photoUri);
   const [videoUri, setVideoUri] = useState<string>();
   const [mode, setMode] = useState<'map' | '3d' | 'photo' | 'video' | 'rewind'>(run.photoUri ? 'photo' : 'map');
-  const [clips, setClips] = useState<Partial<Record<'3d' | 'rewind', string>>>({});
+  const [clips, setClips] = useState<Record<string, string>>({});
+  const [nightMode, setNightMode] = useState(false);
   const [loadingReplay, setLoadingReplay] = useState(false);
   const [replayError, setReplayError] = useState(false);
   const [mapAttempt, setMapAttempt] = useState(0);
@@ -39,30 +45,34 @@ const ShareRunScreen: React.FC = () => {
   const [playing, setPlaying] = useState(true);
   const [finished, setFinished] = useState(false);
   const isReplay = mode === '3d' || mode === 'rewind';
-  const replayUri = isReplay ? clips[mode] : undefined;
-  useEffect(() => { setFinished(false); setPlaying(true); setReplayError(false); }, [mode]);
+  const replayKey = useMemo(() => replayClipKey(mode, nightMode, points, run.distance, run.duration, run.pace, settings.distanceUnit),
+    [mode, nightMode, points, run.distance, run.duration, run.pace, settings.distanceUnit]);
+  const replayUri = isReplay ? clips[replayKey] : undefined;
+  useEffect(() => { setFinished(false); setPlaying(true); setReplayError(false); }, [replayKey]);
   useEffect(() => {
-    setClips({});
-  }, [run.routeCoordinates, run.distance, run.duration, run.pace, settings.distanceUnit]);
-  useEffect(() => {
-    if (!isReplay || replayUri || points.length < 2) return;
+    if (!isReplay || replayUri || points.length < 2) { setLoadingReplay(false); return; }
     let active = true;
     const replayMode = mode as '3d' | 'rewind';
     setLoadingReplay(true);
     setReplayError(false);
     const create = async () => {
       try {
-        const method = replayMode === '3d' ? 'exportFlyover' : 'exportRewind';
+        const method = replayMode === '3d' ? (nightMode ? 'exportFlyoverWithStyle' : 'exportFlyover') : 'exportRewind';
         if (!NativeModules.RunVideoExporter?.[method]) throw new Error('This recap requires the updated iOS app.');
-        const key = JSON.stringify([replayMode, points, run.distance, run.duration, run.pace, settings.distanceUnit]);
+        const key = replayKey;
         let pending = pendingClips.current.get(key);
         if (!pending) {
-          pending = NativeModules.RunVideoExporter[method](JSON.stringify(points), run.distance, settings.distanceUnit, formatDuration(run.duration), formatPace(run.pace)) as Promise<string>;
+          const args: unknown[] = [JSON.stringify(points), run.distance, settings.distanceUnit, formatDuration(run.duration), formatPace(run.pace)];
+          if (method === 'exportFlyoverWithStyle') args.push(nightMode);
+          pending = NativeModules.RunVideoExporter[method](...args) as Promise<string>;
           pendingClips.current.set(key, pending);
           pending.catch(() => pendingClips.current.delete(key));
         }
         const uri = await pending;
-        if (active) { setClips(current => ({ ...current, [replayMode]: uri })); setFinished(false); setPlaying(true); }
+        // Cache by appearance and run data, never just by mode. An older render
+        // finishing after a switch must not replace the newly selected style.
+        setClips(current => ({ ...current, [key]: uri }));
+        if (active) { setFinished(false); setPlaying(true); }
       } catch {
         if (active) setReplayError(true);
       } finally {
@@ -71,7 +81,7 @@ const ShareRunScreen: React.FC = () => {
     };
     create();
     return () => { active = false; };
-  }, [mode, points, replayUri, mapAttempt, run.distance, run.duration, run.pace, settings.distanceUnit]);
+  }, [mode, nightMode, points, replayKey, replayUri, mapAttempt, run.distance, run.duration, run.pace, settings.distanceUnit]);
 
   const choosePhoto = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 1 });
@@ -128,7 +138,8 @@ const ShareRunScreen: React.FC = () => {
         );
         await Sharing.shareAsync(uri, { mimeType: 'video/mp4', dialogTitle: 'Share your run video' });
       } else {
-        const uri = await captureRef(cardRef, { format: 'png', quality: 1, result: 'tmpfile', width: 1080, height: 1350 });
+        const size = Platform.OS === 'ios' ? recapCaptureSize(PixelRatio.get()) : RECAP_IMAGE_SIZE;
+        const uri = await captureRef(cardRef, { format: 'png', quality: 1, result: 'tmpfile', ...size });
         await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share your run' });
       }
     } catch (error) {
@@ -147,7 +158,9 @@ const ShareRunScreen: React.FC = () => {
       >
         <Text style={styles.kicker}>SHARE STUDIO</Text>
         <Text style={styles.title}>Your run, your story.</Text>
-        <ViewShot ref={cardRef} style={styles.card} options={{ format: 'png', quality: 1 }}>
+        <Text style={styles.formatLabel}>9:16 · STORIES & REELS</Text>
+        <ViewShot ref={cardRef} style={styles.card} onLayout={event => setCardWidth(event.nativeEvent.layout.width)} options={{ format: 'png', quality: 1 }}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         {isReplay ? (
           <View style={StyleSheet.absoluteFill}>
             {replayUri ? (
@@ -162,12 +175,28 @@ const ShareRunScreen: React.FC = () => {
               </View>
             )}
           </View>
-        ) : mode === 'video' && videoUri ? <Video source={{ uri: videoUri }} style={StyleSheet.absoluteFill} resizeMode={ResizeMode.COVER} shouldPlay isLooping isMuted /> : mode === 'photo' && photoUri ? <Image source={{ uri: photoUri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : run.isIndoor ? <View style={styles.mapLoading}><Ionicons name="fitness-outline" size={76} color={colors.primary} /></View> : <RunMap points={points} interactive={false} emptyMessage={loadingRoute ? 'Loading route from Apple Health…' : undefined} />}
+        ) : mode === 'video' && videoUri ? <Video source={{ uri: videoUri }} style={StyleSheet.absoluteFill} resizeMode={ResizeMode.COVER} shouldPlay isLooping isMuted /> : mode === 'photo' && photoUri ? <Image source={{ uri: photoUri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : run.isIndoor ? <View style={styles.mapLoading}><Ionicons name="fitness-outline" size={76} color={colors.primary} /></View> : <RunMap points={points} interactive={false} edgePadding={mapPadding} emptyMessage={loadingRoute ? 'Loading route from Apple Health…' : undefined} />}
         {!isReplay && <>
         <View style={styles.shade} />
         {(mode === 'photo' || mode === 'video') && showRoute && <RouteTraceOverlay route={points} />}
-        <Image source={require('../../assets/athleticcs-logo.png')} style={styles.brandLogo} resizeMode="contain" />
-        <View style={styles.overlay}>
+        <Image source={require('../../assets/athleticcs-logo.png')} style={[styles.brandLogo, {
+          left: cardWidth * .06, width: cardWidth * (mode === 'video' ? 104 / 390 : .26),
+          height: cardWidth * (mode === 'video' ? 66 / 390 : .26 * 114 / 180),
+          top: mode === 'video' ? undefined : cardWidth / RECAP_ASPECT_RATIO * .09375,
+          bottom: mode === 'video' ? cardWidth / RECAP_ASPECT_RATIO * .164 : undefined,
+        }]} resizeMode="contain" />
+        {mode === 'video' ? <View style={styles.videoStats}>
+          <View style={styles.videoDistanceColumn}>
+            <Text style={[styles.distance, { fontSize: 58 * mediaScale, lineHeight: 70 * mediaScale }]} numberOfLines={1} adjustsFontSizeToFit>{run.distance.toFixed(2)}</Text>
+            <Text style={[styles.unit, { fontSize: 11 * mediaScale }]}>{settings.distanceUnit.toUpperCase()}</Text>
+          </View>
+          <View style={[styles.videoOtherColumn, { paddingTop: 34 * mediaScale }]}>
+            <Text style={[styles.statValue, { fontSize: 18 * mediaScale }]} numberOfLines={1} adjustsFontSizeToFit>{formatDuration(run.duration)}</Text>
+            <Text style={styles.statLabel}>TIME</Text>
+            <Text style={[styles.statValue, { fontSize: 18 * mediaScale, marginTop: 15 * mediaScale }]} numberOfLines={1} adjustsFontSizeToFit>{formatPace(run.pace)} /{settings.distanceUnit === 'miles' ? 'mi' : 'km'}</Text>
+            <Text style={styles.statLabel}>AVG PACE</Text>
+          </View>
+        </View> : <View style={styles.overlay}>
           <Text style={styles.activity} numberOfLines={1}>{run.routeName || 'YOUR RUN'}</Text>
           <Text style={styles.distance} numberOfLines={1} adjustsFontSizeToFit>{run.distance.toFixed(2)}</Text>
           <Text style={styles.unit}>{settings.distanceUnit.toUpperCase()}</Text>
@@ -175,8 +204,9 @@ const ShareRunScreen: React.FC = () => {
             <View><Text style={styles.statValue}>{formatDuration(run.duration)}</Text><Text style={styles.statLabel}>TIME</Text></View>
             <View><Text style={styles.statValue}>{formatPace(run.pace)}</Text><Text style={styles.statLabel}>AVG PACE</Text></View>
           </View>
-        </View>
+        </View>}
         </>}
+        </View>
         </ViewShot>
         <View style={styles.options}>
         <TouchableOpacity style={[styles.option, mode === 'map' && styles.optionActive]} onPress={() => setMode('map')} disabled={exporting}>
@@ -201,7 +231,18 @@ const ShareRunScreen: React.FC = () => {
           <Ionicons name="play-back-outline" size={21} color={colors.white} /><Text style={styles.optionText}>Rewind</Text>
         </TouchableOpacity>}
         </View>
-        {isReplay && replayError && <TouchableOpacity style={styles.routeToggle} onPress={() => { pendingClips.current.clear(); setClips(current => ({ ...current, [mode]: undefined })); setMapAttempt(value => value + 1); }}><Text style={styles.routeTitle}>Retry video</Text></TouchableOpacity>}
+        {mode === '3d' && <TouchableOpacity style={[styles.routeToggle, nightMode && styles.routeToggleActive]} disabled={exporting}
+          accessibilityRole="switch" accessibilityLabel="3D map night mode" accessibilityState={{ checked: nightMode, disabled: exporting }}
+          onPress={() => setNightMode(value => !value)}>
+          <Ionicons name={nightMode ? 'moon' : 'moon-outline'} size={22} color={nightMode ? colors.primaryLight : colors.white} />
+          <View style={styles.routeCopy}><Text style={styles.routeTitle}>Night mode</Text><Text style={styles.routeSub}>Dark 3D streets · red route · preview & export</Text></View>
+          <View style={[styles.toggleTrack, nightMode && styles.toggleTrackActive]}><View style={[styles.toggleKnob, nightMode && styles.toggleKnobActive]} /></View>
+        </TouchableOpacity>}
+        {isReplay && replayError && <TouchableOpacity style={styles.routeToggle} onPress={() => {
+          pendingClips.current.delete(replayKey);
+          setClips(current => { const next = { ...current }; delete next[replayKey]; return next; });
+          setMapAttempt(value => value + 1);
+        }}><Text style={styles.routeTitle}>Retry video</Text></TouchableOpacity>}
         {!run.isIndoor && !points.length && run.notes?.includes('Synced from Apple Health') && <TouchableOpacity onPress={retryRoute} disabled={loadingRoute}><Text style={styles.hint}>{loadingRoute ? 'Loading Apple Health route…' : routeError ? 'Could not read the route. Unlock your phone and tap to retry.' : 'Missing route? Allow Workout Routes in Health, then tap to retry. The original app must have saved GPS data.'}</Text></TouchableOpacity>}
         {isReplay && replayUri && <TouchableOpacity style={styles.routeToggle} onPress={async () => {
           if (finished) { await replayVideo.current?.replayAsync(); setFinished(false); setPlaying(true); }
@@ -217,7 +258,7 @@ const ShareRunScreen: React.FC = () => {
         <TouchableOpacity style={[styles.shareButton, isReplay && !replayUri && { opacity: 0.5 }]} onPress={share} disabled={exporting || (isReplay && !replayUri)}>
         {exporting ? <ActivityIndicator color={colors.white} /> : <><Ionicons name="share-outline" size={22} color={colors.white} /><Text style={styles.shareText}>Share recap</Text></>}
         </TouchableOpacity>
-        <Text style={styles.hint}>{mode === '3d' ? 'A 10-second satellite flyover following your route, with distance counting up. 3D detail varies by location.' : mode === 'rewind' ? 'A smooth 10-second map replay with your route and distance building together.' : mode === 'video' ? 'Video must be under 10 seconds. Distance counts up in the exported clip.' : 'Exports a clean 4:5 image for Instagram, Messages, or anywhere else.'}</Text>
+        <Text style={styles.hint}>{mode === '3d' ? `A 9:16, 10-second ${nightMode ? 'night-map' : 'satellite'} flyover following your route, with distance counting up. 3D detail varies by location.` : mode === 'rewind' ? 'A smooth 9:16, 10-second map replay with your route and distance building together.' : mode === 'video' ? 'Exports in 9:16. Videos must be under 10 seconds; wider clips are center-cropped. Distance counts up in the exported clip.' : 'Exports a full-screen 1080 × 1920 image for Instagram Stories and Reels. Photos are center-cropped to 9:16.'}</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -228,11 +269,15 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 20 },
   kicker: { color: colors.primaryLight, fontSize: 11, fontWeight: '800', letterSpacing: 2, marginTop: 8 },
   title: { color: colors.white, fontSize: 28, fontWeight: '800', marginTop: 5, marginBottom: 18 },
-  card: { width: '100%', aspectRatio: 4 / 5, borderRadius: 24, overflow: 'hidden', backgroundColor: '#171717' },
+  formatLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1.5, marginBottom: 10 },
+  card: { width: '100%', aspectRatio: RECAP_ASPECT_RATIO, overflow: 'hidden', backgroundColor: '#171717' },
   mapLoading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   shade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,.26)' },
-  brandLogo: { position: 'absolute', top: 14, left: 16, width: 112, height: 72 },
-  overlay: { position: 'absolute', left: 20, right: 20, bottom: 22 },
+  brandLogo: { position: 'absolute' },
+  videoStats: { position: 'absolute', top: '59.3%', left: '6%', right: '12%', flexDirection: 'row', justifyContent: 'space-between' },
+  videoDistanceColumn: { width: '57%' },
+  videoOtherColumn: { width: '40%' },
+  overlay: { position: 'absolute', left: '6%', right: '12%', bottom: '15%' },
   activity: { color: colors.white, fontSize: 11, fontWeight: '800', letterSpacing: 1.8 },
   distance: { color: colors.white, fontSize: 58, fontWeight: '900', lineHeight: 62, letterSpacing: -2.5 },
   unit: { color: colors.white, fontSize: 13, fontWeight: '800', letterSpacing: 2 },

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>WKApplication</key>
+  <true/>
+  <key>WKCompanionAppBundleIdentifier</key>
+  <string>com.bigfellaathletics.app</string>
+  <key>WKBackgroundModes</key>
+  <array>
+    <string>workout-processing</string>
+  </array>
+  <key>NSHealthShareUsageDescription</key>
+  <string>Forge uses Watch distance and heart rate to show your treadmill workout metrics on your Watch and paired iPhone.</string>
+  <key>NSHealthUpdateUsageDescription</key>
+  <string>Forge needs workout access to start and control a treadmill workout on your Watch.</string>
+  <key>NSMotionUsageDescription</key>
+  <string>Forge uses motion to show your running cadence on your Watch and paired iPhone when available.</string>
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
+</dict>
+</plist>

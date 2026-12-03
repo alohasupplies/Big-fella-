@@ -9,8 +9,9 @@ import { useSettings } from '../context/SettingsContext';
 import { useHealthSyncContext } from '../context/HealthSyncContext';
 import { calculateCurrentStreak, createRecordedRun, formatDuration, formatPace, getRecentRuns, getWeeklyRunStats, parseRoute } from '../services/runService';
 import { parseLocalDate } from '../utils/date';
+import { RunStartOptions } from '../components/run/RunStartOptions';
 import { RunMap } from '../components/run/RunMap';
-import { ActiveRunSession, elapsedForSession, readActiveRun } from '../services/runTrackingService';
+import { ActiveRunSession, readActiveRun } from '../services/runTrackingService';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -99,21 +100,7 @@ const RunScreen: React.FC = () => {
         <View><Text style={styles.weekValue}>{formatDuration(week.totalDuration)}</Text><Text style={styles.label}>TIME</Text></View>
         <View><Text style={styles.weekValue}>{week.averagePace ? formatPace(week.averagePace) : '--:--'}</Text><Text style={styles.label}>AVG PACE</Text></View>
       </View>
-      <TouchableOpacity style={styles.recordButton} onPress={() => navigation.navigate(activeRun?.mode === 'indoor' ? 'IndoorRun' : 'RecordRun')}>
-        <View style={styles.recordIcon}><Ionicons name="navigate" size={24} color={colors.white} /></View>
-        <View style={styles.recordCopy}><Text style={styles.recordTitle}>Start a run</Text><Text style={styles.recordSub}>GPS ready · Apple Maps</Text></View>
-        <Ionicons name="chevron-forward" size={22} color={colors.white} />
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.testButton} onPress={() => navigation.navigate(activeRun && activeRun.mode !== 'indoor' ? 'RecordRun' : 'IndoorRun')}>
-        <Ionicons name="fitness-outline" size={24} color={colors.white} />
-        <View style={styles.testCopy}><Text style={styles.testTitle}>Indoor run</Text><Text style={styles.testSub}>Treadmill timer · Add distance at the finish</Text></View>
-        <Ionicons name="chevron-forward" size={20} color={colors.white} />
-      </TouchableOpacity>
-      {activeRun && <TouchableOpacity style={styles.activeRunButton} onPress={() => navigation.navigate(activeRun.mode === 'indoor' ? 'IndoorRun' : 'RecordRun')}>
-        <View style={styles.activePulse} />
-        <View style={styles.recordCopy}><Text style={styles.recordTitle}>{activeRun.status === 'paused' ? 'Run paused' : 'Run in progress'}</Text><Text style={styles.recordSub}>{formatDuration(elapsedForSession(activeRun))} saved · Tap to resume</Text></View>
-        <Ionicons name="chevron-forward" size={22} color={colors.white} />
-      </TouchableOpacity>}
+      <View style={styles.startOptions}><RunStartOptions activeMode={activeRun ? activeRun.mode || 'outdoor' : undefined} onChoose={mode => navigation.navigate(mode === 'indoor' ? 'IndoorRun' : 'RecordRun')} /></View>
       {settings.testRunEnabled && <><TouchableOpacity style={styles.testButton} onPress={() => completeTestRun('standard')} disabled={creatingTestRun !== null}>
         {creatingTestRun === 'standard' ? <ActivityIndicator size="small" color={colors.white} /> : <Ionicons name="checkmark-circle-outline" size={20} color={colors.white} />}
         <View style={styles.testCopy}><Text style={styles.testTitle}>Complete a test run</Text><Text style={styles.testSub}>Preview the finished map and sharing flow</Text></View>
@@ -132,7 +119,7 @@ const RunScreen: React.FC = () => {
         const points = parseRoute(run);
         return (
           <TouchableOpacity key={run.id} style={styles.activity} activeOpacity={0.88} onPress={() => navigation.navigate('RunDetail', { runId: run.id, run })}>
-            {run.isIndoor ? <View style={[styles.mapPreview, { alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="fitness-outline" size={36} color={colors.primary} /><Text style={styles.testTitle}>Indoor run</Text></View> : <View style={styles.mapPreview}><RunMap points={points} interactive={false} /></View>}
+            {run.isIndoor ? <View style={[styles.mapPreview, { alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="fitness-outline" size={36} color={colors.primary} /><Text style={styles.testTitle}>Treadmill run</Text></View> : <View style={styles.mapPreview}><RunMap points={points} interactive={false} /></View>}
             <View style={styles.activityBody}>
               <View style={styles.dateRow}><Text style={styles.date}>{parseLocalDate(run.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text><Ionicons name="chevron-forward" size={18} color={colors.textSecondary} /></View>
               <Text style={styles.activityTitle}>{run.routeName || `${run.runType.charAt(0).toUpperCase() + run.runType.slice(1)} run`}</Text>
@@ -154,8 +141,7 @@ const styles = StyleSheet.create({
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, eyebrow: { color: colors.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 1.8 }, heroDistance: { color: colors.white, fontSize: 43, fontWeight: '900', letterSpacing: -1.5, marginTop: 2 }, heroUnit: { fontSize: 15, color: colors.textSecondary, letterSpacing: 0 },
   streakPill: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: '#21130F', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 9 }, streakText: { color: colors.white, fontSize: 12, fontWeight: '700' },
   weekStats: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 17, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border, marginTop: 10 }, weekValue: { color: colors.white, fontSize: 17, fontWeight: '800' }, label: { color: colors.textSecondary, fontSize: 9, fontWeight: '800', letterSpacing: 1, marginTop: 3 },
-  recordButton: { height: 78, borderRadius: 18, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, marginTop: 20 }, recordIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(0,0,0,.18)', alignItems: 'center', justifyContent: 'center' }, recordCopy: { flex: 1, marginLeft: 13 }, recordTitle: { color: colors.white, fontSize: 18, fontWeight: '800' }, recordSub: { color: 'rgba(255,255,255,.75)', fontSize: 12, marginTop: 3 },
-  activeRunButton: { minHeight: 68, borderRadius: 16, borderWidth: 1, borderColor: '#9A2020', backgroundColor: '#260909', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, marginTop: 10 }, activePulse: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.primaryLight },
+  startOptions: { marginTop: 18 },
   testButton: { minHeight: 64, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, marginTop: 10 }, testCopy: { flex: 1, marginLeft: 11 }, testTitle: { color: colors.white, fontSize: 14, fontWeight: '800' }, testSub: { color: colors.textSecondary, fontSize: 11, marginTop: 3 },
   longTestButton: { minHeight: 64, borderRadius: 16, borderWidth: 1, borderColor: '#4A1818', backgroundColor: '#1D0B0B', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, marginTop: 8 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 28, marginBottom: 13 }, sectionTitle: { color: colors.white, fontSize: 21, fontWeight: '800' }, manual: { color: colors.primaryLight, fontSize: 13, fontWeight: '700' }, sync: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingBottom: 12 }, syncText: { color: colors.textSecondary, fontSize: 12 },

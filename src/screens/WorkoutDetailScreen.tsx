@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   Alert,
+  TextInput,
+  TouchableOpacity,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -14,8 +16,9 @@ import { spacing, fontSize, fontWeight, borderRadius } from '../theme/spacing';
 import { Card, Button } from '../components/common';
 import { RootStackParamList, Workout } from '../types';
 import { useSettings } from '../context/SettingsContext';
-import { getWorkoutById, calculateWorkoutVolume, deleteWorkout } from '../services/workoutService';
+import { getWorkoutById, calculateWorkoutVolume, deleteWorkout, renameWorkout } from '../services/workoutService';
 import { parseLocalDate } from '../utils/date';
+import { getWorkoutTitle, MAX_WORKOUT_NAME_LENGTH } from '../utils/workoutName';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type RouteProps = RouteProp<RootStackParamList, 'WorkoutDetail'>;
@@ -28,6 +31,11 @@ const WorkoutDetailScreen: React.FC = () => {
 
   const [workout, setWorkout] = useState<Workout | null>(null);
   const [loading, setLoading] = useState(true);
+  const [editingName, setEditingName] = useState(false);
+  const [name, setName] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const nameSaveInFlight = useRef(false);
 
   useEffect(() => {
     loadWorkout();
@@ -62,6 +70,23 @@ const WorkoutDetailScreen: React.FC = () => {
     );
   };
 
+  const saveName = async () => {
+    if (nameSaveInFlight.current) return;
+    nameSaveInFlight.current = true;
+    setSavingName(true);
+    setNameError('');
+    try {
+      const savedName = await renameWorkout(workoutId, name);
+      setWorkout(current => current ? { ...current, name: savedName } : current);
+      setEditingName(false);
+    } catch (error) {
+      setNameError(error instanceof Error ? error.message : 'Could not save the name. Please try again.');
+    } finally {
+      nameSaveInFlight.current = false;
+      setSavingName(false);
+    }
+  };
+
   const formatVolume = (volume: number): string => {
     if (volume >= 1000) {
       return `${(volume / 1000).toFixed(1)}K`;
@@ -85,9 +110,27 @@ const WorkoutDetailScreen: React.FC = () => {
   );
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       {/* Header Stats */}
       <Card variant="elevated" style={styles.headerCard}>
+        {editingName ? <View style={styles.nameEditor}>
+          <Text style={styles.nameLabel}>Workout name</Text>
+          <TextInput style={styles.nameInput} value={name} onChangeText={value => { setName(value); setNameError(''); }}
+            accessibilityLabel="Workout name" autoFocus selectTextOnFocus maxLength={MAX_WORKOUT_NAME_LENGTH}
+            editable={!savingName} placeholder="e.g. Push Day" placeholderTextColor={colors.textDisabled}
+            returnKeyType="done" onSubmitEditing={saveName} />
+          {!!nameError && <Text style={styles.nameError} accessibilityRole="alert">{nameError}</Text>}
+          <View style={styles.nameActions}>
+            <Button title="Cancel" variant="ghost" size="small" disabled={savingName} onPress={() => setEditingName(false)} style={{ flex: 1 }} />
+            <Button title="Save name" size="small" loading={savingName} onPress={saveName} style={{ flex: 1 }} />
+          </View>
+        </View> : <View style={styles.nameRow}>
+          <Text style={styles.workoutName}>{getWorkoutTitle(workout)}</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Rename workout" style={styles.renameButton}
+            onPress={() => { setName(workout.name || getWorkoutTitle(workout)); setNameError(''); setEditingName(true); }}>
+            <Ionicons name="pencil-outline" size={21} color={colors.primaryLight} />
+          </TouchableOpacity>
+        </View>}
         <Text style={styles.date}>
           {parseLocalDate(workout.date).toLocaleDateString('en-US', {
             weekday: 'long',
@@ -186,6 +229,14 @@ const WorkoutDetailScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
+  workoutName: { flex: 1, color: colors.white, fontSize: fontSize.xl, fontWeight: fontWeight.bold },
+  renameButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  nameEditor: { marginBottom: spacing.md },
+  nameLabel: { color: colors.textSecondary, fontSize: fontSize.sm },
+  nameInput: { color: colors.white, fontSize: fontSize.lg, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, borderRadius: borderRadius.md, padding: spacing.sm, marginTop: spacing.sm },
+  nameActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  nameError: { color: colors.error, fontSize: fontSize.sm, marginTop: spacing.sm },
   container: {
     flex: 1,
     backgroundColor: colors.background,

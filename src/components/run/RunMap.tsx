@@ -11,19 +11,22 @@ type Props = {
   visiblePoints?: RoutePoint[];
   emptyMessage?: string;
   contextPoints?: RoutePoint[];
+  edgePadding?: { top: number; right: number; bottom: number; left: number };
 };
 
-export const RunMap: React.FC<Props> = ({ points, live = false, interactive = true, visiblePoints, emptyMessage, contextPoints }) => {
+const defaultPadding = { top: 64, right: 44, bottom: 64, left: 44 };
+
+export const RunMap: React.FC<Props> = ({ points, live = false, interactive = true, visiblePoints, emptyMessage, contextPoints, edgePadding = defaultPadding }) => {
   const mapRef = useRef<MapView>(null);
 
   useEffect(() => {
     if (points.length > 1) {
       mapRef.current?.fitToCoordinates(contextPoints || points, {
-        edgePadding: { top: 64, right: 44, bottom: 64, left: 44 },
+        edgePadding,
         animated: live,
       });
     }
-  }, [points.length, live, contextPoints]);
+  }, [points.length, live, contextPoints, edgePadding]);
 
   if (!points.length) {
     return (
@@ -57,7 +60,7 @@ export const RunMap: React.FC<Props> = ({ points, live = false, interactive = tr
         latitudeDelta: 0.012,
         longitudeDelta: 0.012,
       }}
-      onMapReady={() => mapRef.current?.fitToCoordinates(contextPoints || points, { edgePadding: { top: 64, right: 44, bottom: 64, left: 44 }, animated: false })}
+      onMapReady={() => mapRef.current?.fitToCoordinates(contextPoints || points, { edgePadding, animated: false })}
     >
       {contextPoints && contextPoints.length > 1 && <Polyline coordinates={contextPoints} strokeColor="#777777" strokeWidth={4} />}
       {trace.length > 1 && (

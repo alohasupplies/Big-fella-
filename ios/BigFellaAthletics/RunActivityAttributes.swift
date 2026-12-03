@@ -8,6 +8,8 @@ struct RunActivityAttributes: ActivityAttributes {
     var distanceMeters: Double
     var paused: Bool
     var updatedAt: Date? = nil
+    var watchDistanceMeters: Double? = nil
+    var watchHeartRate: Double? = nil
   }
 
   var startedAt: Date

@@ -26,6 +26,7 @@ import { createWorkout } from '../services/workoutService';
 import { createTemplate, getTemplateById } from '../services/templateService';
 import { clearWorkoutDraft, readWorkoutDraft, saveWorkoutDraft, WorkoutDraft, DraftExercise, DraftSet } from '../services/workoutDraftService';
 import { v4 as uuidv4 } from 'uuid';
+import { MAX_WORKOUT_NAME_LENGTH } from '../utils/workoutName';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type RouteProps = RouteProp<RootStackParamList, 'LogWorkout'>;
@@ -51,7 +52,7 @@ const LogWorkoutScreen: React.FC = () => {
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [draftStatus, setDraftStatus] = useState<'saved' | 'saving' | 'error'>('saved');
-  const { exercises, notes } = draft;
+  const { exercises, notes, name = '' } = draft;
   const [restTimer, setRestTimer] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -78,11 +79,12 @@ const LogWorkoutScreen: React.FC = () => {
     updateDraft({ ...draftRef.current, exercises: typeof next === 'function' ? next(draftRef.current.exercises) : next });
   };
   const setNotes = (next: string) => updateDraft({ ...draftRef.current, notes: next });
+  const setName = (next: string) => updateDraft({ ...draftRef.current, name: next });
 
   useEffect(() => {
     mounted.current = true;
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active' && !finished.current && draftRef.current.exercises.length > 0) {
+      if (state !== 'active' && !finished.current && (draftRef.current.exercises.length > 0 || draftRef.current.name?.trim() || draftRef.current.notes.trim())) {
         void persist(draftRef.current).catch(() => undefined);
       }
     });
@@ -98,7 +100,7 @@ const LogWorkoutScreen: React.FC = () => {
         if (!next && route.params?.templateId) {
           const template = await getTemplateById(route.params.templateId);
           if (template) next = {
-            notes: '', weightUnit: settings.weightUnit,
+            name: template.name.slice(0, MAX_WORKOUT_NAME_LENGTH), notes: '', weightUnit: settings.weightUnit,
             exercises: template.exercises.map((te) => ({
               id: uuidv4(), exerciseLibraryId: te.exerciseLibraryId,
               exerciseName: te.exerciseName, muscleGroups: te.muscleGroups,
@@ -172,7 +174,7 @@ const LogWorkoutScreen: React.FC = () => {
       }
   }, [ready, navigation, route.params?.selectedExercises]);
 
-  const discardDraft = () => Alert.alert('Discard workout draft?', 'This will remove the exercises, sets, and notes in this unfinished workout.', [
+  const discardDraft = () => Alert.alert('Discard workout draft?', 'This will remove the name, exercises, sets, and notes in this unfinished workout.', [
     { text: 'Keep draft', style: 'cancel' },
     { text: 'Discard', style: 'destructive', onPress: async () => {
       if (savingRef.current || finished.current) return;
@@ -363,7 +365,7 @@ const LogWorkoutScreen: React.FC = () => {
         })
       );
 
-      await createWorkout(exercisesToSave, notes || undefined);
+      await createWorkout(exercisesToSave, notes || undefined, undefined, draftRef.current.name);
       finished.current = true;
       await clearWorkoutDraft();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -399,12 +401,19 @@ const LogWorkoutScreen: React.FC = () => {
             scrollView.current?.scrollToEnd({ animated: true });
           }
         }}>
-        {exercises.length > 0 && <View style={styles.draftNotice}>
+        {(exercises.length > 0 || !!name.trim() || !!notes.trim()) && <View style={styles.draftNotice}>
           <TouchableOpacity disabled={saving} onPress={() => { void persist(draftRef.current).catch(() => undefined); }} style={{ flex: 1 }}>
             <Text style={styles.draftText}>{draftStatus === 'error' ? 'Draft not saved — tap to retry' : draftStatus === 'saving' ? 'Saving draft…' : 'Draft saved · Reopen to continue'}</Text>
           </TouchableOpacity>
           <TouchableOpacity disabled={saving} onPress={discardDraft}><Text style={styles.discardText}>Discard</Text></TouchableOpacity>
         </View>}
+        <Card variant="outlined" style={styles.nameCard}>
+          <Text style={styles.notesLabel}>Workout name</Text>
+          <TextInput style={styles.nameInput} value={name} onChangeText={setName} editable={!saving}
+            accessibilityLabel="Workout name" maxLength={MAX_WORKOUT_NAME_LENGTH} returnKeyType="done"
+            placeholder="e.g. Push Day or Back & Biceps" placeholderTextColor={colors.textDisabled} />
+          <Text style={styles.nameHint}>Optional · You can rename this workout later.</Text>
+        </Card>
         {/* Rest Timer */}
         {restTimer > 0 && (
           <Card variant="elevated" style={styles.timerCard}>
@@ -602,6 +611,9 @@ const LogWorkoutScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  nameCard: { marginBottom: spacing.md },
+  nameInput: { color: colors.white, fontSize: fontSize.lg, fontWeight: fontWeight.bold, paddingVertical: spacing.sm },
+  nameHint: { color: colors.textSecondary, fontSize: fontSize.xs },
   loading: { flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   draftNotice: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md },
   draftText: { color: colors.textSecondary, fontSize: fontSize.xs },

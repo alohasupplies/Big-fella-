@@ -3,10 +3,15 @@
 #import <React/RCTBundleURLProvider.h>
 #import <React/RCTLinkingManager.h>
 
+@interface TreadmillWatchBridge : NSObject
++ (void)configure;
+@end
+
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
+  [TreadmillWatchBridge configure];
   self.moduleName = @"main";
 
   // You can add your custom initial props in the dictionary below.

@@ -33,7 +33,7 @@ struct RunLiveActivityWidget: Widget {
     ActivityConfiguration(for: RunActivityAttributes.self) { context in
       Group {
         if #available(iOS 18.0, *) { AdaptiveRunActivityView(context: context) }
-        else { RunLockScreenView(state: context.state, distanceUnit: context.attributes.distanceUnit, mode: context.attributes.mode) }
+        else { RunLockScreenView(state: context.state, distanceUnit: context.attributes.distanceUnit, mode: context.attributes.mode, watchStale: context.isStale) }
       }
       .activityBackgroundTint(Color.black)
       .activitySystemActionForegroundColor(.white)
@@ -41,7 +41,7 @@ struct RunLiveActivityWidget: Widget {
       let indoor = context.attributes.mode == "indoor"
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          Label(indoor ? "INDOOR RUN" : "OUTDOOR RUN", systemImage: "figure.run")
+          Label(indoor ? "TREADMILL" : "OUTDOOR RUN", systemImage: "figure.run")
             .font(.system(size: 10, weight: .heavy)).foregroundStyle(RunLiveStyle.red)
         }
         DynamicIslandExpandedRegion(.trailing) { RunLiveStatus(paused: context.state.paused) }
@@ -53,7 +53,7 @@ struct RunLiveActivityWidget: Widget {
                 Text("ELAPSED TIME").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
               }
               Spacer(minLength: 0)
-              Text("Distance added\nat finish").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).lineLimit(2)
+              TreadmillDistance(state: context.state, unit: context.attributes.distanceUnit, stale: context.isStale)
             } else {
               VStack(alignment: .leading, spacing: 2) {
                 Text(RunLiveStyle.distance(context.state, unit: context.attributes.distanceUnit))
@@ -94,8 +94,8 @@ private struct AdaptiveRunActivityView: View {
   @Environment(\.activityFamily) private var family
   let context: ActivityViewContext<RunActivityAttributes>
   var body: some View {
-    if family == .small { RunWatchMetricsView(state: context.state, distanceUnit: context.attributes.distanceUnit, mode: context.attributes.mode) }
-    else { RunLockScreenView(state: context.state, distanceUnit: context.attributes.distanceUnit, mode: context.attributes.mode) }
+    if family == .small { RunWatchMetricsView(state: context.state, distanceUnit: context.attributes.distanceUnit, mode: context.attributes.mode, watchStale: context.isStale) }
+    else { RunLockScreenView(state: context.state, distanceUnit: context.attributes.distanceUnit, mode: context.attributes.mode, watchStale: context.isStale) }
   }
 }
 
@@ -103,6 +103,7 @@ struct RunLockScreenView: View {
   let state: RunActivityAttributes.ContentState
   let distanceUnit: String
   var mode: String? = nil
+  var watchStale = false
   private var indoor: Bool { mode == "indoor" }
 
   var body: some View {
@@ -124,13 +125,7 @@ struct RunLockScreenView: View {
             RunElapsedText(state: state).font(.system(size: 40, weight: .heavy, design: .rounded))
             Text("ELAPSED TIME").font(RunLiveStyle.caption).tracking(1.1).foregroundStyle(.secondary)
           }.frame(maxWidth: .infinity, alignment: .leading)
-          VStack(alignment: .trailing, spacing: 5) {
-            Image(systemName: "gauge.with.dots.needle.50percent").font(.title2).foregroundStyle(RunLiveStyle.red)
-            VStack(alignment: .trailing, spacing: 2) {
-              Text("DISTANCE")
-              Text("AT FINISH")
-            }.font(.system(size: 8, weight: .heavy)).tracking(0.7).foregroundStyle(.secondary)
-          }
+          TreadmillDistance(state: state, unit: distanceUnit, stale: watchStale)
         } else {
           VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -147,8 +142,13 @@ struct RunLockScreenView: View {
         }
       }.lineLimit(1).minimumScaleFactor(0.6)
       HStack(spacing: 5) {
-        Image(systemName: indoor ? "pencil.line" : state.paused ? "pause.fill" : "location.fill")
-        Text(indoor ? "Enter treadmill distance when you finish" : state.paused ? "Timer and route paused" : "Recording your route")
+        if indoor, !watchStale, let bpm = state.watchHeartRate, !state.paused {
+          Image(systemName: "heart.fill").foregroundStyle(RunLiveStyle.red)
+          Text("\(Int(bpm.rounded())) bpm · Apple Watch")
+        } else {
+          Image(systemName: indoor ? "pencil.line" : state.paused ? "pause.fill" : "location.fill")
+          Text(indoor ? "Confirm treadmill distance at finish" : state.paused ? "Timer and route paused" : "Recording your route")
+        }
       }.font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
     }
     .padding(14)
@@ -161,6 +161,7 @@ struct RunWatchMetricsView: View {
   let state: RunActivityAttributes.ContentState
   let distanceUnit: String
   var mode: String? = nil
+  var watchStale = false
   private var indoor: Bool { mode == "indoor" }
 
   var body: some View {
@@ -172,7 +173,7 @@ struct RunWatchMetricsView: View {
       }
       if indoor {
         RunElapsedText(state: state).font(.system(size: 30, weight: .heavy, design: .rounded)).lineLimit(1).minimumScaleFactor(0.65)
-        Text("Distance added at finish").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+        TreadmillDistance(state: state, unit: distanceUnit, stale: watchStale)
       } else {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
           Text(RunLiveStyle.distance(state, unit: distanceUnit)).font(.system(size: 32, weight: .heavy, design: .rounded)).monospacedDigit()
@@ -184,6 +185,24 @@ struct RunWatchMetricsView: View {
         }.font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
       }
     }.padding(.horizontal, 8).padding(.vertical, 4).foregroundStyle(.white)
+  }
+}
+
+private struct TreadmillDistance: View {
+  let state: RunActivityAttributes.ContentState
+  let unit: String
+  let stale: Bool
+
+  var body: some View {
+    VStack(alignment: .trailing, spacing: 3) {
+      if !stale, let meters = state.watchDistanceMeters {
+        Text(String(format: "%.2f %@", meters / (unit == "miles" ? 1609.344 : 1000), unit == "miles" ? "mi" : "km"))
+          .font(.system(size: 19, weight: .heavy, design: .rounded)).monospacedDigit()
+        Text("WATCH ESTIMATE").font(RunLiveStyle.caption).foregroundStyle(.secondary)
+      } else {
+        Text("DISTANCE AT FINISH").font(RunLiveStyle.caption).foregroundStyle(.secondary)
+      }
+    }.lineLimit(1).minimumScaleFactor(0.65)
   }
 }
 

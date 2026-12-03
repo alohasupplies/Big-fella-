@@ -8,17 +8,31 @@ final class RunLiveActivity: NSObject, RCTBridgeModule {
   @objc static func moduleName() -> String! { "RunLiveActivity" }
   static func requiresMainQueueSetup() -> Bool { false }
 
-  private let operationQueue = DispatchQueue(label: "com.athleticcs.live-activity")
-  private var pendingOperation: Task<Void, Never>?
+  private static let operationQueue = DispatchQueue(label: "com.athleticcs.live-activity")
+  private static var pendingOperation: Task<Void, Never>?
 
   // Activity.request/update/end must stay in order even if Pause or Finish is
   // tapped before the asynchronous start operation has finished.
-  private func enqueue(_ operation: @escaping () async -> Void) {
+  private static func enqueue(_ operation: @escaping () async -> Void) {
     operationQueue.async {
       let previous = self.pendingOperation
       self.pendingOperation = Task {
         await previous?.value
         await operation()
+      }
+    }
+  }
+
+  static func showWatchSample(_ sample: TreadmillWatchSample, runStartedAt: Double) {
+    guard #available(iOS 16.2, *) else { return }
+    enqueue {
+      guard Date().timeIntervalSince(sample.sentAt) < 25 else { return }
+      for activity in Activity<RunActivityAttributes>.activities
+      where activity.attributes.mode == "indoor" && abs(activity.attributes.startedAt.timeIntervalSince1970 * 1000 - runStartedAt) < 1 {
+        var state = activity.content.state
+        state.watchDistanceMeters = sample.distanceMeters
+        state.watchHeartRate = state.paused ? nil : sample.heartRate
+        await activity.update(ActivityContent(state: state, staleDate: sample.sentAt.addingTimeInterval(25)))
       }
     }
   }
@@ -42,7 +56,7 @@ final class RunLiveActivity: NSObject, RCTBridgeModule {
   @objc(startSession:distanceUnit:mode:)
   func startSession(_ startedAt: NSNumber, distanceUnit: String, mode: String) {
     guard #available(iOS 16.2, *), ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-    enqueue {
+    Self.enqueue {
       for activity in Activity<RunActivityAttributes>.activities {
         await activity.end(nil, dismissalPolicy: .immediate)
       }
@@ -61,7 +75,7 @@ final class RunLiveActivity: NSObject, RCTBridgeModule {
   func update(_ elapsed: NSNumber, points: [[String: Any]], paused: Bool) {
     guard #available(iOS 16.2, *) else { return }
     let state = RunActivityAttributes.ContentState(elapsed: elapsed.intValue, distanceMeters: distance(points), paused: paused, updatedAt: Date())
-    enqueue {
+    Self.enqueue {
       for activity in Activity<RunActivityAttributes>.activities {
         await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(120)))
       }
@@ -79,7 +93,7 @@ final class RunLiveActivity: NSObject, RCTBridgeModule {
     // Restore the current totals in the initial request. Starting at zero and
     // immediately updating can race the asynchronous Activity.request call.
     let state = RunActivityAttributes.ContentState(elapsed: elapsed.intValue, distanceMeters: distance(points), paused: paused, updatedAt: Date())
-    enqueue {
+    Self.enqueue {
       let activities = Activity<RunActivityAttributes>.activities
       let matching = activities.first {
         ($0.attributes.mode ?? "outdoor") == mode && $0.attributes.distanceUnit == distanceUnit
@@ -102,7 +116,7 @@ final class RunLiveActivity: NSObject, RCTBridgeModule {
   @objc(end)
   func end() {
     guard #available(iOS 16.2, *) else { return }
-    enqueue {
+    Self.enqueue {
       for activity in Activity<RunActivityAttributes>.activities {
         await activity.end(nil, dismissalPolicy: .immediate)
       }

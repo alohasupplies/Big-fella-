@@ -116,7 +116,7 @@ const RecordRunScreen: React.FC = () => {
       <TouchableOpacity style={styles.close} onPress={() => navigation.goBack()}>
         <Ionicons name="close" size={24} color={colors.white} />
       </TouchableOpacity>
-      <View style={styles.gps}><View style={styles.gpsDot} /><Text style={styles.gpsText}>{gpsLabel}</Text></View>
+      <View style={styles.gps}><View style={styles.gpsDot} /><Text style={styles.gpsText}>Outdoor · {gpsLabel}</Text></View>
       <View style={styles.sheet}>
         <View style={styles.primaryStat}>
           <Text style={styles.primaryValue}>{distance.toFixed(2)}</Text>
@@ -127,7 +127,7 @@ const RecordRunScreen: React.FC = () => {
           <View><Text style={styles.statValue}>{pace ? formatPace(pace) : '--:--'}</Text><Text style={styles.statLabel}>AVG PACE</Text></View>
         </View>
         {status === 'ready' ? (
-          <TouchableOpacity style={styles.startButton} onPress={start}><Text style={styles.startText}>START</Text></TouchableOpacity>
+          <TouchableOpacity style={styles.startButton} onPress={start}><Text style={styles.startText}>START OUTDOOR RUN</Text></TouchableOpacity>
         ) : (
           <View style={styles.controls}>
             <TouchableOpacity style={styles.finishButton} onPress={finish}><Ionicons name="stop" size={26} color={colors.white} /></TouchableOpacity>

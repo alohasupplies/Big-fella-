@@ -18,6 +18,7 @@ export interface DraftExercise {
 }
 
 export interface WorkoutDraft {
+  name?: string;
   exercises: DraftExercise[];
   notes: string;
   weightUnit: 'lbs' | 'kg';

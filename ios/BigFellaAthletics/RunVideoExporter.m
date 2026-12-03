@@ -5,6 +5,7 @@
 #import <MapKit/MapKit.h>
 #import <HealthKit/HealthKit.h>
 #include <float.h>
+#import "RunRecapLayout.h"
 
 @interface RunVideoExporter : NSObject <RCTBridgeModule>
 @end
@@ -189,24 +190,14 @@ RCT_REMAP_METHOD(exportVideo,
   if (!isfinite(sourceSize.width) || !isfinite(sourceSize.height) || sourceSize.width < 1 || sourceSize.height < 1) {
     reject(@"invalid_video_size", @"The selected video has an invalid size.", nil); return;
   }
-  CGFloat maxDimension = 1280.0;
-  CGFloat downscale = MIN(1.0, maxDimension / MAX(sourceSize.width, sourceSize.height));
-  CGSize renderSize = CGSizeMake(MAX(2, floor(sourceSize.width * downscale / 2) * 2),
-                                 MAX(2, floor(sourceSize.height * downscale / 2) * 2));
+  CGSize renderSize = CGSizeMake(BFRecapWidth, BFRecapHeight);
   AVMutableVideoComposition *videoComposition = [AVMutableVideoComposition videoComposition];
   videoComposition.renderSize = renderSize;
   videoComposition.frameDuration = CMTimeMake(1, 30);
   // Normalize the oriented source rectangle into the output rectangle in
   // destination coordinates. CGAffineTransformTranslate/Scale would apply the
   // adjustments in the transform's rotated coordinate system instead.
-  CGFloat xScale = renderSize.width / sourceSize.width;
-  CGFloat yScale = renderSize.height / sourceSize.height;
-  CGAffineTransform sourceTransform = track.preferredTransform;
-  CGAffineTransform outputTransform = CGAffineTransformMake(
-      sourceTransform.a * xScale, sourceTransform.b * yScale,
-      sourceTransform.c * xScale, sourceTransform.d * yScale,
-      (sourceTransform.tx - transformed.origin.x) * xScale,
-      (sourceTransform.ty - transformed.origin.y) * yScale);
+  CGAffineTransform outputTransform = BFRecapAspectFillTransform(natural, track.preferredTransform);
   AVMutableVideoCompositionLayerInstruction *layerInstruction =
       [AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:videoTrack];
   [layerInstruction setTransform:outputTransform atTime:kCMTimeZero];
@@ -218,6 +209,7 @@ RCT_REMAP_METHOD(exportVideo,
   CALayer *parent = [CALayer layer]; parent.frame = (CGRect){CGPointZero, renderSize};
   CALayer *video = [CALayer layer]; video.frame = parent.frame; [parent addSublayer:video];
   CGFloat scale = renderSize.width / 390.0;
+  CGFloat bottomInset = 96 * scale;
   CAGradientLayer *shade = [CAGradientLayer layer];
   shade.frame = CGRectMake(0, 0, renderSize.width, renderSize.height * .48);
   shade.colors = @[(id)[UIColor colorWithWhite:0 alpha:.82].CGColor, (id)UIColor.clearColor.CGColor];
@@ -235,24 +227,29 @@ RCT_REMAP_METHOD(exportVideo,
     logoLayer.allowsEdgeAntialiasing = YES;
     // Export coordinates start at the bottom. Place the logo beneath the
     // distance label, aligned with the distance column and clear of pace/time.
-    logoLayer.frame = CGRectMake(round(22 * scale), round(18 * scale),
+    logoLayer.frame = CGRectMake(round(22 * scale), round(18 * scale + bottomInset),
                                  logoPixelSize.width, logoPixelSize.height);
     [parent addSublayer:logoLayer];
   }
   CGFloat distanceWidth = 184 * scale;
-  CGFloat distanceFont = BFFittingFontSize(distance, @"HelveticaNeue-Bold", 42 * scale,
+  NSScanner *distanceScanner = [NSScanner scannerWithString:distance];
+  double distanceValue = 0;
+  BOOL hasDistance = [distanceScanner scanDouble:&distanceValue];
+  NSString *distanceNumber = hasDistance ? [NSString stringWithFormat:@"%.2f", distanceValue] : distance;
+  NSString *distanceUnit = hasDistance ? [[distance substringFromIndex:distanceScanner.scanLocation] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].uppercaseString : @"DISTANCE";
+  CGFloat distanceFont = BFFittingFontSize(distanceNumber, @"HelveticaNeue-Bold", 58 * scale,
                                            25 * scale, distanceWidth - (4 * scale));
-  CATextLayer *distanceLayer = BFText(distance, distanceFont,
-                                      CGRectMake(22 * scale, 116 * scale, distanceWidth, 54 * scale),
+  CATextLayer *distanceLayer = BFText(distanceNumber, distanceFont,
+                                      CGRectMake(22 * scale, 116 * scale + bottomInset, distanceWidth, 70 * scale),
                                       @"HelveticaNeue-Bold");
   distanceLayer.truncationMode = kCATruncationNone;
   [parent addSublayer:distanceLayer];
-  BFAnimateDistance(distanceLayer, distance, CMTimeGetSeconds(duration));
-  [parent addSublayer:BFText(@"DISTANCE", 11 * scale, CGRectMake(24 * scale, 90 * scale, 120 * scale, 18 * scale), @"HelveticaNeue-Bold")];
-  [parent addSublayer:BFText(time, 18 * scale, CGRectMake(216 * scale, 126 * scale, 150 * scale, 26 * scale), @"HelveticaNeue-Bold")];
-  [parent addSublayer:BFText(@"TIME", 10 * scale, CGRectMake(218 * scale, 106 * scale, 90 * scale, 16 * scale), @"HelveticaNeue-Bold")];
-  [parent addSublayer:BFText(pace, 18 * scale, CGRectMake(216 * scale, 72 * scale, 150 * scale, 26 * scale), @"HelveticaNeue-Bold")];
-  [parent addSublayer:BFText(@"AVG PACE", 10 * scale, CGRectMake(218 * scale, 52 * scale, 120 * scale, 16 * scale), @"HelveticaNeue-Bold")];
+  BFAnimateDistance(distanceLayer, distanceNumber, CMTimeGetSeconds(duration));
+  [parent addSublayer:BFText(distanceUnit, 11 * scale, CGRectMake(24 * scale, 90 * scale + bottomInset, 160 * scale, 18 * scale), @"HelveticaNeue-Bold")];
+  [parent addSublayer:BFText(time, 18 * scale, CGRectMake(216 * scale, 126 * scale + bottomInset, 132 * scale, 26 * scale), @"HelveticaNeue-Bold")];
+  [parent addSublayer:BFText(@"TIME", 10 * scale, CGRectMake(218 * scale, 106 * scale + bottomInset, 90 * scale, 16 * scale), @"HelveticaNeue-Bold")];
+  [parent addSublayer:BFText(pace, 18 * scale, CGRectMake(216 * scale, 72 * scale + bottomInset, 132 * scale, 26 * scale), @"HelveticaNeue-Bold")];
+  [parent addSublayer:BFText(@"AVG PACE", 10 * scale, CGRectMake(218 * scale, 52 * scale + bottomInset, 120 * scale, 16 * scale), @"HelveticaNeue-Bold")];
   if (showRoute && routeJSON.length > 2) {
     NSData *data = [routeJSON dataUsingEncoding:NSUTF8StringEncoding];
     NSArray *route = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
@@ -265,11 +262,11 @@ RCT_REMAP_METHOD(exportVideo,
       double latitudeScale = MAX(cos((((minLat + maxLat) / 2.0) * M_PI) / 180.0), .01);
       double projectedWidth = MAX((maxLon - minLon) * latitudeScale, .000001);
       double projectedHeight = MAX(maxLat - minLat, .000001);
-      CGFloat boxWidth = renderSize.width * .76, boxHeight = renderSize.height * .46;
+      CGFloat boxWidth = renderSize.width * .76, boxHeight = renderSize.height * .34;
       CGFloat routeScale = MIN(boxWidth / projectedWidth, boxHeight / projectedHeight);
       CGFloat drawnWidth = projectedWidth * routeScale, drawnHeight = projectedHeight * routeScale;
-      CGFloat left = (renderSize.width - drawnWidth) / 2.0;
-      CGFloat bottom = renderSize.height * .33 + (boxHeight - drawnHeight) / 2.0;
+      CGFloat left = renderSize.width * .08 + (boxWidth - drawnWidth) / 2.0;
+      CGFloat bottom = renderSize.height * .43 + (boxHeight - drawnHeight) / 2.0;
       UIBezierPath *path = [UIBezierPath bezierPath];
       for (NSUInteger i = 0; i < route.count; i++) {
         NSDictionary *point = route[i];
@@ -372,7 +369,7 @@ RCT_REMAP_METHOD(exportRewind,
                  pace:(NSString *)pace
                  rewindResolver:(RCTPromiseResolveBlock)resolve
                  rewindRejecter:(RCTPromiseRejectBlock)reject) {
-  [self exportRouteVideo:routeJSON distance:distance unit:unit time:time pace:pace flyover:NO resolve:resolve reject:reject];
+  [self exportRouteVideo:routeJSON distance:distance unit:unit time:time pace:pace flyover:NO night:NO resolve:resolve reject:reject];
 }
 
 RCT_REMAP_METHOD(exportFlyover,
@@ -383,21 +380,47 @@ RCT_REMAP_METHOD(exportFlyover,
                  flyoverPace:(NSString *)pace
                  flyoverResolver:(RCTPromiseResolveBlock)resolve
                  flyoverRejecter:(RCTPromiseRejectBlock)reject) {
-  [self exportRouteVideo:routeJSON distance:distance unit:unit time:time pace:pace flyover:YES resolve:resolve reject:reject];
+  [self exportRouteVideo:routeJSON distance:distance unit:unit time:time pace:pace flyover:YES night:NO resolve:resolve reject:reject];
+}
+
+// Keep the original method available for older JS bundles/dev clients.
+RCT_REMAP_METHOD(exportFlyoverWithStyle,
+                 styledRouteJSON:(NSString *)routeJSON
+                 styledDistance:(double)distance
+                 styledUnit:(NSString *)unit
+                 styledTime:(NSString *)time
+                 styledPace:(NSString *)pace
+                 nightMode:(BOOL)night
+                 styledResolver:(RCTPromiseResolveBlock)resolve
+                 styledRejecter:(RCTPromiseRejectBlock)reject) {
+  [self exportRouteVideo:routeJSON distance:distance unit:unit time:time pace:pace flyover:YES night:night resolve:resolve reject:reject];
 }
 
 - (void)replaySnapshot:(MKMapSnapshotOptions *)options route:(NSArray *)route attempt:(NSUInteger)attempt
            completion:(void (^)(MKMapSnapshot *, NSError *))completion {
   MKMapSnapshotter *snapshotter = [[MKMapSnapshotter alloc] initWithOptions:options];
   [snapshotter startWithQueue:dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0) completionHandler:^(MKMapSnapshot *snapshot, NSError *error) {
+    if (!snapshot && options.mapType == MKMapTypeHybridFlyover && attempt < 6) {
+      // Photogrammetry tiles can fail for wide routes. Retain the pitched
+      // camera and satellite imagery using the regular hybrid tile pipeline.
+      options.mapType = MKMapTypeHybrid;
+      if (@available(iOS 16.0, *)) {
+        options.preferredConfiguration = [[MKHybridMapConfiguration alloc] initWithElevationStyle:MKMapElevationStyleRealistic];
+      }
+      [self replaySnapshot:options route:route attempt:attempt + 1 completion:completion];
+      return;
+    }
     if (!snapshot) { completion(nil, error); return; }
     BOOL fits = YES;
     for (NSDictionary *point in route) {
       CGPoint p = [snapshot pointForCoordinate:CLLocationCoordinate2DMake([point[@"latitude"] doubleValue], [point[@"longitude"] doubleValue])];
-      fits = fits && isfinite(p.x) && isfinite(p.y) && CGRectContainsPoint(CGRectMake(60, 280, 1320, 980), p);
+      CGRect routeFrame = BFRecapRouteFrame();
+      routeFrame.origin.x *= BFRecapSnapshotScale; routeFrame.origin.y *= BFRecapSnapshotScale;
+      routeFrame.size.width *= BFRecapSnapshotScale; routeFrame.size.height *= BFRecapSnapshotScale;
+      fits = fits && isfinite(p.x) && isfinite(p.y) && CGRectContainsPoint(routeFrame, p);
     }
     if (!fits && attempt < 6) {
-      if (options.mapType == MKMapTypeHybridFlyover) {
+      if (options.camera.pitch > 0) {
         MKMapCamera *camera = [options.camera copy]; camera.centerCoordinateDistance *= 1.3; options.camera = camera;
       } else {
         MKMapRect rect = options.mapRect;
@@ -411,7 +434,7 @@ RCT_REMAP_METHOD(exportFlyover,
 }
 
 - (void)exportRouteVideo:(NSString *)routeJSON distance:(double)distance unit:(NSString *)unit
-                   time:(NSString *)time pace:(NSString *)pace flyover:(BOOL)flyover
+                   time:(NSString *)time pace:(NSString *)pace flyover:(BOOL)flyover night:(BOOL)night
                 resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
   NSArray *route = [NSJSONSerialization JSONObjectWithData:[routeJSON dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
   if (![route isKindOfClass:NSArray.class] || route.count < 2) { reject(@"missing_route", @"A GPS route is needed for Rewind.", nil); return; }
@@ -433,19 +456,31 @@ RCT_REMAP_METHOD(exportFlyover,
   }
   CGFloat mapWidth = MAX(bounds.size.width, 500);
   CGFloat mapHeight = MAX(bounds.size.height, 500);
-  CGFloat width = MAX(mapWidth / .76, mapHeight / .52 * .8);
-  CGFloat height = width / .8;
+  CGFloat aspect = BFRecapWidth / BFRecapHeight;
+  CGFloat width = MAX(mapWidth / .76, mapHeight / .42 * aspect);
+  CGFloat height = width / aspect;
   MKMapSnapshotOptions *options = [MKMapSnapshotOptions new];
-  options.size = CGSizeMake(1440, 1800); options.scale = 1;
+  options.size = CGSizeMake(BFRecapWidth * BFRecapSnapshotScale, BFRecapHeight * BFRecapSnapshotScale); options.scale = 1;
+  options.traitCollection = [UITraitCollection traitCollectionWithUserInterfaceStyle:night ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight];
   // Leave room for the logo and bottom statistics while fitting the whole route.
-  options.mapRect = MKMapRectMake(MKMapRectGetMidX(bounds) - width / 2, MKMapRectGetMidY(bounds) - height * .41, width, height);
+  options.mapRect = MKMapRectMake(MKMapRectGetMidX(bounds) - width / 2, MKMapRectGetMidY(bounds) - height * .43, width, height);
   options.mapType = MKMapTypeMutedStandard;
   options.showsBuildings = NO;
   if (flyover) {
     CLLocationCoordinate2D center = MKCoordinateForMapPoint(MKMapPointMake(MKMapRectGetMidX(bounds), MKMapRectGetMidY(bounds) + bounds.size.height * .12));
     double span = MAX(bounds.size.width, bounds.size.height) * MKMetersPerMapPointAtLatitude(center.latitude);
     options.camera = [MKMapCamera cameraLookingAtCenterCoordinate:center fromDistance:MAX(900, span * 3.5) pitch:55 heading:0];
-    options.mapType = MKMapTypeHybridFlyover; options.showsBuildings = YES;
+    // Satellite imagery isn't a night map. Use Apple's dark cartographic map
+    // with the same pitched camera for night, preserving the satellite default.
+    options.mapType = night ? MKMapTypeStandard : MKMapTypeHybridFlyover;
+    options.showsBuildings = YES;
+    if (night) {
+      if (@available(iOS 16.0, *)) {
+        MKStandardMapConfiguration *configuration = [[MKStandardMapConfiguration alloc] initWithElevationStyle:MKMapElevationStyleRealistic];
+        configuration.pointOfInterestFilter = [[MKPointOfInterestFilter alloc] initIncludingCategories:@[]];
+        options.preferredConfiguration = configuration;
+      }
+    }
   }
   // Advance by distance, not raw sample count or timestamp gaps. GPS batches and
   // pauses must not cause the short recap to stop and jump between points.
@@ -457,8 +492,8 @@ RCT_REMAP_METHOD(exportFlyover,
     NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"athleticcs-rewind-%@.mp4", NSUUID.UUID.UUIDString]];
     NSError *writerError = nil;
     AVAssetWriter *writer = [[AVAssetWriter alloc] initWithURL:[NSURL fileURLWithPath:path] fileType:AVFileTypeMPEG4 error:&writerError];
-    AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @720, AVVideoHeightKey: @900, AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @8000000, AVVideoExpectedSourceFrameRateKey: @60, AVVideoMaxKeyFrameIntervalKey: @60}}];
-    AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input sourcePixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32ARGB), (id)kCVPixelBufferWidthKey: @720, (id)kCVPixelBufferHeightKey: @900, (id)kCVPixelBufferCGImageCompatibilityKey: @YES, (id)kCVPixelBufferCGBitmapContextCompatibilityKey: @YES}];
+    AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(BFRecapWidth), AVVideoHeightKey: @(BFRecapHeight), AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @8000000, AVVideoExpectedSourceFrameRateKey: @60, AVVideoMaxKeyFrameIntervalKey: @60}}];
+    AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input sourcePixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32ARGB), (id)kCVPixelBufferWidthKey: @(BFRecapWidth), (id)kCVPixelBufferHeightKey: @(BFRecapHeight), (id)kCVPixelBufferCGImageCompatibilityKey: @YES, (id)kCVPixelBufferCGBitmapContextCompatibilityKey: @YES}];
     if (!writer || ![writer canAddInput:input]) { reject(@"writer_failed", writerError.localizedDescription ?: @"Could not create Rewind.", writerError); return; }
     [writer addInput:input];
     if (![writer startWriting]) { reject(@"writer_failed", writer.error.localizedDescription, writer.error); return; }
@@ -468,11 +503,11 @@ RCT_REMAP_METHOD(exportFlyover,
     NSMutableArray<NSValue *> *projected = [NSMutableArray arrayWithCapacity:route.count];
     for (NSDictionary *p in route) {
       CGPoint point = [snapshot pointForCoordinate:CLLocationCoordinate2DMake([p[@"latitude"] doubleValue], [p[@"longitude"] doubleValue])];
-      [projected addObject:[NSValue valueWithCGPoint:CGPointMake(point.x / 2, point.y / 2)]];
+      [projected addObject:[NSValue valueWithCGPoint:CGPointMake(point.x / BFRecapSnapshotScale, point.y / BFRecapSnapshotScale)]];
     }
     __block CGPoint cameraCenter = projected.firstObject.CGPointValue;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat]; format.scale = 1; format.opaque = YES;
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(720, 900) format:format];
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(BFRecapWidth, BFRecapHeight) format:format];
     NSString *finalDistance = [NSString stringWithFormat:@"%.2f", distance];
     CGFloat size = BFFittingFontSize(finalDistance, @"HelveticaNeue-Bold", 64, 26, 370);
     NSDictionary *big = @{NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:size weight:UIFontWeightBold], NSForegroundColorAttributeName: UIColor.whiteColor};
@@ -495,12 +530,12 @@ RCT_REMAP_METHOD(exportFlyover,
           double follow = flyover ? (intro * intro * (3 - 2 * intro)) * (1 - outro * outro * (3 - 2 * outro)) : 0;
           CGFloat zoom = 1 + follow * .85;
           // Keep imagery covering the whole canvas while following the runner.
-          CGFloat tx = MAX(720 * (1 - zoom), MIN(0, (360 - cameraCenter.x * 1.85) * follow));
-          CGFloat ty = MAX(900 * (1 - zoom), MIN(0, (375 - cameraCenter.y * 1.85) * follow));
+          CGFloat tx = MAX(BFRecapWidth * (1 - zoom), MIN(0, (BFRecapWidth / 2 - cameraCenter.x * 1.85) * follow));
+          CGFloat ty = MAX(BFRecapHeight * (1 - zoom), MIN(0, (540 - cameraCenter.y * 1.85) * follow));
           UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
             CGContextSaveGState(ctx.CGContext);
             CGContextTranslateCTM(ctx.CGContext, tx, ty); CGContextScaleCTM(ctx.CGContext, zoom, zoom);
-            [snapshot.image drawInRect:CGRectMake(0, 0, 720, 900)];
+            [snapshot.image drawInRect:CGRectMake(0, 0, BFRecapWidth, BFRecapHeight)];
             UIBezierPath *trace = [UIBezierPath bezierPath];
             for (NSUInteger i = 0; i < index; i++) {
               CGPoint point = projected[i].CGPointValue;
@@ -510,27 +545,27 @@ RCT_REMAP_METHOD(exportFlyover,
             trace.lineWidth = 10 / zoom; trace.lineCapStyle = kCGLineCapRound; trace.lineJoinStyle = kCGLineJoinRound;
             [[UIColor colorWithWhite:0 alpha:.65] setStroke]; [trace stroke];
             trace.lineWidth = 6 / zoom;
-            [[UIColor colorWithRed:.8 green:0 blue:0 alpha:1] setStroke]; [trace stroke];
+            [[UIColor colorWithRed:night ? 1 : .8 green:night ? .16 : 0 blue:night ? .12 : 0 alpha:1] setStroke]; [trace stroke];
             CGContextRestoreGState(ctx.CGContext);
-            [[UIColor colorWithWhite:0 alpha:.86] setFill]; UIRectFill(CGRectMake(0, 660, 720, 240));
-            [logo drawInRect:CGRectMake(28, 24, 180, 114)];
+            [[UIColor colorWithWhite:0 alpha:.86] setFill]; UIRectFill(CGRectMake(0, BFRecapStatsTop, BFRecapWidth, BFRecapHeight - BFRecapStatsTop));
+            [logo drawInRect:CGRectMake(40, 120, 180, 114)];
             NSDictionary *small = @{NSFontAttributeName: [UIFont boldSystemFontOfSize:17], NSForegroundColorAttributeName: UIColor.whiteColor};
-            [[NSString stringWithFormat:@"%.2f", distance * fraction] drawAtPoint:CGPointMake(32, 690) withAttributes:big];
-            [unit.uppercaseString drawAtPoint:CGPointMake(34, 774) withAttributes:small];
-            [(flyover ? @"3D FLYOVER" : @"RUN REWIND") drawAtPoint:CGPointMake(34, 670) withAttributes:small];
-            [time drawAtPoint:CGPointMake(430, 704) withAttributes:small];
-            [@"TIME" drawAtPoint:CGPointMake(430, 734) withAttributes:small];
-            [[NSString stringWithFormat:@"%@ /%@", pace, [unit isEqualToString:@"miles"] ? @"mi" : @"km"] drawAtPoint:CGPointMake(430, 780) withAttributes:small];
-            [@"AVG PACE" drawAtPoint:CGPointMake(430, 810) withAttributes:small];
+            [[NSString stringWithFormat:@"%.2f", distance * fraction] drawAtPoint:CGPointMake(40, 930) withAttributes:big];
+            [unit.uppercaseString drawAtPoint:CGPointMake(42, 1014) withAttributes:small];
+            [(flyover ? (night ? @"3D NIGHT FLYOVER" : @"3D FLYOVER") : @"RUN REWIND") drawAtPoint:CGPointMake(42, 910) withAttributes:small];
+            [time drawAtPoint:CGPointMake(420, 944) withAttributes:small];
+            [@"TIME" drawAtPoint:CGPointMake(420, 974) withAttributes:small];
+            [[NSString stringWithFormat:@"%@ /%@", pace, [unit isEqualToString:@"miles"] ? @"mi" : @"km"] drawAtPoint:CGPointMake(420, 1020) withAttributes:small];
+            [@"AVG PACE" drawAtPoint:CGPointMake(420, 1050) withAttributes:small];
           }];
           CVPixelBufferRef buffer = NULL;
           CVReturn status = adaptor.pixelBufferPool ? CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) : kCVReturnError;
           if (status != kCVReturnSuccess || !buffer) { [input markAsFinished]; [writer cancelWriting]; reject(@"buffer_failed", @"Could not render Rewind. Please try again.", nil); return; }
           CVPixelBufferLockBaseAddress(buffer, 0);
           CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-          CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), 720, 900, 8, CVPixelBufferGetBytesPerRow(buffer), space, kCGImageAlphaNoneSkipFirst);
+          CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), BFRecapWidth, BFRecapHeight, 8, CVPixelBufferGetBytesPerRow(buffer), space, kCGImageAlphaNoneSkipFirst);
           if (!context) { CGColorSpaceRelease(space); CVPixelBufferUnlockBaseAddress(buffer, 0); CVPixelBufferRelease(buffer); [input markAsFinished]; [writer cancelWriting]; reject(@"render_failed", @"Could not render Rewind.", nil); return; }
-          CGContextDrawImage(context, CGRectMake(0, 0, 720, 900), image.CGImage);
+          CGContextDrawImage(context, CGRectMake(0, 0, BFRecapWidth, BFRecapHeight), image.CGImage);
           CGContextRelease(context); CGColorSpaceRelease(space); CVPixelBufferUnlockBaseAddress(buffer, 0);
           BOOL appended = [adaptor appendPixelBuffer:buffer withPresentationTime:CMTimeMake(frame, 60)];
           CVPixelBufferRelease(buffer);

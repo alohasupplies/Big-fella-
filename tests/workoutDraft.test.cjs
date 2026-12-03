@@ -14,7 +14,7 @@ const load = (database) => {
   return exports;
 };
 const draft = () => ({
-  weightUnit: 'lbs', notes: 'Lat pulldown felt strong',
+  name: 'Back & Biceps', weightUnit: 'lbs', notes: 'Lat pulldown felt strong',
   exercises: Array.from({ length: 5 }, (_, i) => ({
     id: `exercise-${i}`, exerciseLibraryId: `library-${i}`, exerciseName: `Exercise ${i}`,
     muscleGroups: ['back'], sets: [
@@ -47,11 +47,13 @@ test('reopening immediately after rapid edits waits for the latest snapshot', as
   const original = draft();
   const firstWrite = service.saveWorkoutDraft(original);
   original.notes = 'Latest note';
+  original.name = 'Pull Day';
   original.exercises[4].sets[1].reps = '8';
   const lastWrite = service.saveWorkoutDraft(original);
   const restored = await service.readWorkoutDraft();
   await Promise.all([firstWrite, lastWrite]);
   assert.equal(restored.notes, 'Latest note');
+  assert.equal(restored.name, 'Pull Day');
   assert.equal(restored.exercises[4].sets[1].reps, '8');
 });
 
@@ -75,4 +77,15 @@ test('a failed autosave does not poison the queue and a retry keeps the latest d
   await assert.rejects(service.saveWorkoutDraft(draft()), /disk unavailable/);
   await service.saveWorkoutDraft(draft());
   assert.equal((await service.readWorkoutDraft()).exercises.length, 5);
+});
+
+test('old drafts without a name remain readable and name-only drafts survive reopening', async () => {
+  const database = storage();
+  const service = load(database);
+  const legacy = draft(); delete legacy.name;
+  await service.saveWorkoutDraft(legacy);
+  assert.equal((await service.readWorkoutDraft()).exercises.length, 5);
+  assert.equal((await service.readWorkoutDraft()).name, undefined);
+  await service.saveWorkoutDraft({ name: 'Leg Day', notes: '', exercises: [], weightUnit: 'lbs' });
+  assert.equal((await load(database).readWorkoutDraft()).name, 'Leg Day');
 });

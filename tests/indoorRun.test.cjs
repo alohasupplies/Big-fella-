@@ -7,7 +7,7 @@ const ts = require('typescript');
 
 test('indoor timer survives reload, excludes pauses, and never starts GPS', async () => {
   let stored = null, now = 1000000, gpsStarts = 0;
-  const starts = [], restores = [], updates = [], ends = [];
+  const starts = [], restores = [], updates = [], ends = [], watchCalls = [];
   const load = () => {
     const exports = {};
     const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/services/runTrackingService.ts'), 'utf8'), {
@@ -18,6 +18,10 @@ test('indoor timer survives reload, excludes pauses, and never starts GPS', asyn
         startSession: (...args) => starts.push(args), restoreSession: (...args) => restores.push(args),
         update: (...args) => updates.push(args), end: () => ends.push(true),
       } } };
+      if (name === './treadmillWatchService') return {
+        pauseTreadmillWatch: (id, paused) => watchCalls.push([id, paused]),
+        stopTreadmillWatch: () => watchCalls.push(['stop']),
+      };
       if (name === 'expo-file-system') return { documentDirectory: '/documents/', getInfoAsync: async () => ({ exists: !!stored }), readAsStringAsync: async () => stored, writeAsStringAsync: async (_, text) => { stored = text; }, deleteAsync: async () => { stored = null; } };
       if (name === 'expo-task-manager') return { isTaskDefined: () => true };
       if (name === 'expo-location') return { hasStartedLocationUpdatesAsync: async () => false, startLocationUpdatesAsync: async () => { gpsStarts++; } };
@@ -52,6 +56,7 @@ test('indoor timer survives reload, excludes pauses, and never starts GPS', asyn
   await restarted.clearActiveRun();
   assert.equal(await restarted.readActiveRun(), null);
   assert.equal(ends.length, 1);
+  assert.deepEqual(watchCalls, [[original.id, false], [original.id, true], [original.id, false], ['stop']]);
 });
 
 test('outdoor sessions start and restore a GPS Live Activity, then end on completion', async () => {
@@ -67,6 +72,7 @@ test('outdoor sessions start and restore a GPS Live Activity, then end on comple
       restoreSession: (...args) => calls.push(['restore', ...args]),
       update: (...args) => calls.push(['update', ...args]), end: () => calls.push(['end']),
     } } };
+    if (name === './treadmillWatchService') return { stopTreadmillWatch() {} };
     if (name === 'expo-file-system') return { documentDirectory: '/documents/', getInfoAsync: async () => ({ exists: !!stored }), readAsStringAsync: async () => stored, writeAsStringAsync: async (_, text) => { stored = text; }, deleteAsync: async () => { stored = null; } };
     if (name === 'expo-task-manager') return { isTaskDefined: () => true };
     if (name === 'expo-location') return { Accuracy: { BestForNavigation: 6 }, ActivityType: { Fitness: 3 }, hasStartedLocationUpdatesAsync: async () => false, startLocationUpdatesAsync: async () => { gpsStarts++; } };

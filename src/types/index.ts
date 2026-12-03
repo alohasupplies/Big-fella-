@@ -69,6 +69,7 @@ export type ExerciseTag =
 // Workout Types
 export interface Workout {
   id: string;
+  name?: string;
   date: string; // ISO date string
   duration?: number; // in minutes
   notes?: string;

@@ -1,13 +1,16 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Workout, Exercise, Set, ExerciseHistory, PersonalRecord, PRType } from '../types';
 import { getAll, getFirst, runQuery } from '../database/database';
+import { normalizeWorkoutName } from '../utils/workoutName';
 
 // Create a new workout
 export const createWorkout = async (
   exercises: Omit<Exercise, 'id' | 'workoutId'>[],
   notes?: string,
-  tags?: string[]
+  tags?: string[],
+  name?: string
 ): Promise<Workout> => {
+  const workoutName = normalizeWorkoutName(name || '') || null;
   const workoutId = uuidv4();
   const now = new Date().toISOString();
   const date = now.split('T')[0];
@@ -23,9 +26,9 @@ export const createWorkout = async (
 
   // Insert workout
   await runQuery(
-    `INSERT INTO workouts (id, date, duration, notes, tags, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [workoutId, date, duration, notes || null, tags?.join(',') || null, now, now]
+    `INSERT INTO workouts (id, date, duration, notes, tags, createdAt, updatedAt, name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [workoutId, date, duration, notes || null, tags?.join(',') || null, now, now, workoutName]
   );
 
   // Insert exercises and sets
@@ -71,6 +74,15 @@ export const createWorkout = async (
   }
 
   return getWorkoutById(workoutId) as Promise<Workout>;
+};
+
+// Renaming a session never rewrites its exercises, sets, date, or records.
+export const renameWorkout = async (workoutId: string, name: string): Promise<string> => {
+  const normalized = normalizeWorkoutName(name);
+  if (!normalized) throw new Error('Enter a workout name.');
+  const result = await runQuery('UPDATE workouts SET name = ?, updatedAt = ? WHERE id = ?', [normalized, new Date().toISOString(), workoutId]);
+  if (result.rowsAffected === 0) throw new Error('This workout could not be found.');
+  return normalized;
 };
 
 // Get workout by ID with full details

@@ -42,5 +42,5 @@ export const RouteTraceOverlay: React.FC<{ route: RoutePoint[] }> = ({ route }) 
 };
 
 const styles = StyleSheet.create({
-  container: { position: 'absolute', width: '76%', height: '46%', left: '12%', top: '21%' },
+  container: { position: 'absolute', width: '76%', height: '34%', left: '8%', top: '23%' },
 });

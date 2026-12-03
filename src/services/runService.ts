@@ -53,7 +53,7 @@ export const createRecordedRun = async (
 };
 
 export const parseRoute = (run: Run): RoutePoint[] => {
-  if (!run.routeCoordinates) return [];
+  if (run.isIndoor || !run.routeCoordinates) return [];
   try {
     const points = JSON.parse(run.routeCoordinates);
     return Array.isArray(points) ? points : [];

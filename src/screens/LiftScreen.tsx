@@ -23,6 +23,7 @@ import {
 import { deleteTemplate, getTemplates } from '../services/templateService';
 import { readWorkoutDraft } from '../services/workoutDraftService';
 import { parseLocalDate } from '../utils/date';
+import { getWorkoutTitle } from '../utils/workoutName';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -35,6 +36,8 @@ const LiftScreen: React.FC = () => {
   const [totalWorkouts, setTotalWorkouts] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [draftExerciseCount, setDraftExerciseCount] = useState(0);
+  const [draftName, setDraftName] = useState('');
+  const [hasDraft, setHasDraft] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -50,6 +53,8 @@ const LiftScreen: React.FC = () => {
       setTotalWorkouts(count);
       setTemplates(loadedTemplates);
       setDraftExerciseCount(draft?.exercises.length || 0);
+      setDraftName(draft?.name?.trim() || '');
+      setHasDraft(!!draft && (draft.exercises.length > 0 || !!draft.name?.trim() || !!draft.notes.trim()));
     } catch (error) {
       console.error('Failed to load lift data:', error);
     }
@@ -132,11 +137,11 @@ const LiftScreen: React.FC = () => {
           onPress={() => navigation.navigate('LogWorkout', {})}
         >
           <View style={styles.startIcon}>
-            <Ionicons name={draftExerciseCount > 0 ? 'play' : 'add'} size={25} color={colors.white} />
+            <Ionicons name={hasDraft ? 'play' : 'add'} size={25} color={colors.white} />
           </View>
           <View style={styles.startCopy}>
-            <Text style={styles.startTitle}>{draftExerciseCount > 0 ? 'Resume workout' : 'Start a workout'}</Text>
-            <Text style={styles.startSub}>{draftExerciseCount > 0 ? `${draftExerciseCount} exercises · Draft saved` : 'Build your own session'}</Text>
+            <Text style={styles.startTitle}>{hasDraft ? 'Resume workout' : 'Start a workout'}</Text>
+            <Text style={styles.startSub} numberOfLines={2}>{hasDraft ? `${draftName || `${draftExerciseCount} exercises`} · Draft saved` : 'Build your own session'}</Text>
           </View>
           <Ionicons name="arrow-forward" size={22} color={colors.white} />
         </TouchableOpacity>
@@ -284,7 +289,7 @@ const LiftScreen: React.FC = () => {
                   <Text style={styles.dateDay}>{date.getDate()}</Text>
                 </View>
                 <View style={styles.workoutHeading}>
-                  <Text style={styles.workoutName}>{date.toLocaleDateString('en-US', { weekday: 'long' })} Lift</Text>
+                  <Text style={styles.workoutName} numberOfLines={2}>{getWorkoutTitle(workout)}</Text>
                   <Text style={styles.workoutMuscles} numberOfLines={1}>{getWorkoutMuscles(workout) || 'Strength training'}</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />

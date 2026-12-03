@@ -70,6 +70,7 @@ export const initDatabase = async (): Promise<void> => {
     `CREATE TABLE IF NOT EXISTS workouts (
       id TEXT PRIMARY KEY,
       date TEXT NOT NULL,
+      name TEXT,
       duration INTEGER,
       notes TEXT,
       tags TEXT,
@@ -202,6 +203,14 @@ export const initDatabase = async (): Promise<void> => {
   ];
 
   await executeSqlBatch(database, createTableStatements);
+
+  // Keep existing sessions, exercises, sets, and PRs intact when adding names.
+  const workoutColumns = await executeSql(database, 'PRAGMA table_info(workouts)');
+  let hasWorkoutName = false;
+  for (let i = 0; i < workoutColumns.rows.length; i++) {
+    if (workoutColumns.rows.item(i).name === 'name') hasWorkoutName = true;
+  }
+  if (!hasWorkoutName) await executeSql(database, 'ALTER TABLE workouts ADD COLUMN name TEXT');
 
   // Add map/share fields without disturbing existing activity history.
   const runColumns = await executeSql(database, 'PRAGMA table_info(runs)');
